@@ -45,6 +45,19 @@ let blurUsed = [];    // which layers have letters this frame
 let sharpGlyphs = []; // letters in focus, drawn last, on top
 let camMessage = "";  // short text that explains the camera when you turn it on
 let camMessageTime = -100000;
+
+// Welcome text at the bottom: shows at the start, fades away when you interact,
+// and comes back if nobody touches the piece for a while
+const INTRO_LINES = [
+  "the cosmovision.o world",
+  "to bring in movement, turn on the camera: press C",
+  "to freeze the words, rest the mouse on them",
+  "immerse yourself in the lost world of interaction and movement, of ideas and feelings",
+];
+const INTRO_MIN_TIME = 7000;  // ms it stays at the start, at least
+const INTRO_RETURN = 25000;   // ms without interaction before it comes back
+let lastInteraction = 0;
+let introAlpha = 1;
 let agitation = 0;      // 0 = still, 1 = a lot of movement in front of the camera
 const PAPER_SCALE = 8;
 const PAPER_MARGIN = 40;
@@ -127,11 +140,17 @@ function draw() {
   fragments = fragments.filter((f) => !f.isDead());
 
   image(grain, 0, 0, width, height); // grain on top, like ink on paper
+  drawIntro();
   drawCameraMessage();
 }
 
 // Click anywhere to freeze the thoughts; click again to let them flow
+function mouseMoved() {
+  lastInteraction = millis();
+}
+
 function mousePressed() {
+  lastInteraction = millis();
   frozen = !frozen; // the ! flips it: true becomes false, false becomes true
 }
 
@@ -141,6 +160,7 @@ function isFrozen() {
 }
 
 function keyPressed() {
+  lastInteraction = millis();
   if (key === "c" || key === "C") toggleCamera();
   if (key === "f" || key === "F") fullscreen(!fullscreen()); // fullscreen for the installation
 }
@@ -283,11 +303,47 @@ function updateCamera() {
   prevPixels = current;
 
   // more than ~0.5% of the image changed = real movement (not camera noise)
-  if (changed > current.length * 0.005) lastMotion = millis();
+  if (changed > current.length * 0.005) {
+    lastMotion = millis();
+    lastInteraction = millis();
+  }
 
   // how much movement: a big gesture shakes the letters, stillness calms them
   let target = constrain((changed / current.length) * 8, 0, 1);
   agitation += (target - agitation) * (target > agitation ? 0.25 : 0.04);
+}
+
+function drawIntro() {
+  let now = millis();
+  let idle = now - lastInteraction;
+  // visible at the very start, or after a long time without interaction;
+  // hidden while the camera message is on screen
+  let show = (now < INTRO_MIN_TIME || idle > INTRO_RETURN) && now - camMessageTime > 5000;
+  introAlpha = lerp(introAlpha, show ? 1 : 0, 0.03); // slow fade in and out
+  if (introAlpha < 0.01) return;
+
+  let ctx = drawingContext;
+  ctx.save();
+  ctx.filter = "none";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgb(90, 78, 66)";
+
+  let y = height - 34 - (INTRO_LINES.length - 1) * 22;
+  INTRO_LINES.forEach((line, i) => {
+    if (i === 0) {
+      // the title: upright and spaced out
+      ctx.globalAlpha = introAlpha * 0.85;
+      ctx.font = `300 13px "${FONTS[0]}"`;
+      ctx.letterSpacing = "3px";
+      ctx.fillText(line.toUpperCase(), width / 2, y);
+      ctx.letterSpacing = "0px";
+    } else {
+      ctx.globalAlpha = introAlpha * (i === INTRO_LINES.length - 1 ? 0.6 : 0.75);
+      ctx.font = `italic 300 15px "${FONTS[0]}"`;
+      ctx.fillText(line, width / 2, y + i * 22 + 4);
+    }
+  });
+  ctx.restore();
 }
 
 function showCameraMessage(msg) {
